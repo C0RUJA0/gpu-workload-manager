@@ -3,6 +3,7 @@ import pathlib
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 
 
 SOURCE = pathlib.Path(__file__).resolve().parents[1] / "manager.py"
@@ -13,7 +14,8 @@ SPEC.loader.exec_module(manager)
 
 class SchedulingTests(unittest.TestCase):
     def setUp(self):
-        manager.gpu_metrics = [{"util": 0, "free_mb": 10000}, {"util": 0, "free_mb": 7000}]
+        manager.gpu_metrics = [{"index": 0, "util": 0, "free_mb": 10000},
+                               {"index": 1, "util": 0, "free_mb": 7000}]
         manager.sample_time = time.monotonic()
         manager.voice_busy_until = 0
         manager.active[:] = [0, 0]
@@ -42,6 +44,23 @@ class SchedulingTests(unittest.TestCase):
                 self.assertEqual(list(manager.registered_jobs()), ["ok"])
             finally:
                 manager.JOBS = old
+
+    def test_gpu_inventory_changes_only_on_explicit_rescan(self):
+        manager.gpu_metrics = [{"index": 0, "name": "K80", "util": 0, "free_mb": 10000}]
+        manager.update_gpu_metrics([
+            {"index": 0, "name": "K80", "util": 20, "free_mb": 9000},
+            {"index": 2, "name": "New GPU", "util": 0, "free_mb": 8000},
+        ], time.monotonic())
+        self.assertEqual([gpu["index"] for gpu in manager.gpu_metrics], [0])
+        self.assertEqual(manager.gpu_metrics[0]["util"], 20)
+
+    def test_manual_reidentification_accepts_more_than_two_gpus(self):
+        devices = [{"index": i, "name": f"GPU {i}", "util": 0, "free_mb": 8000}
+                   for i in range(3)]
+        with patch.object(manager, "read_gpu_metrics", return_value=devices):
+            result = manager.reidentify_gpus()
+        self.assertEqual(len(result), 3)
+        self.assertEqual([gpu["index"] for gpu in manager.gpu_metrics], [0, 1, 2])
 
 
 if __name__ == "__main__":

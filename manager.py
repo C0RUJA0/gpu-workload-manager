@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Small GPU workload manager for a dual-die Tesla K80.
+"""GPU inventory and workload manager with an optional dual-K80 Ollama router.
 
 The manager never kills or suspends an existing CUDA process. It schedules new
 work and gives interactive services priority over background requests.
@@ -8,10 +8,12 @@ work and gives interactive services priority over background requests.
 from __future__ import annotations
 
 import http.client
+import hashlib
 import json
 import os
 import re
 import signal
+import sqlite3
 import subprocess
 import threading
 import time
@@ -22,6 +24,8 @@ ROOT = Path(os.environ.get("K80_MANAGER_HOME", "/var/lib/k80-workload-manager"))
 STATE = ROOT / "state.json"
 HTML = Path(__file__).with_name("index.html")
 JOBS = ROOT / "jobs.json"
+TRACKED = ROOT / "tracked.json"
+WORKER_DB = Path(os.environ.get("GPU_MANAGER_WORKER_DB", "/mnt/homelab-data/apps/distributed-ragflow-ocr/data/queue.db"))
 HOST = os.environ.get("K80_MANAGER_HOST", "127.0.0.1")
 PORT = int(os.environ.get("K80_MANAGER_PORT", "11437"))
 BACKENDS = [("127.0.0.1", int(os.environ.get("K80_GPU0_PORT", "11435"))),
@@ -35,13 +39,106 @@ mutex = threading.RLock()
 priorities = {key: item["priority"] for key, item in DEFAULTS.items()}
 active = [0, 0]
 requests = [0, 0]
-gpu_metrics: list[dict] = [{}, {}]
+gpu_metrics: list[dict] = []
+gpu_inventory: set[int] = set()
+remote_inventory: set[str] = set()
 last_embed_on_gpu1 = 0.0
 voice_busy_until = 0.0
 sample_time = 0.0
 queue: list[dict] = []
 running: dict[int, tuple[subprocess.Popen, dict]] = {}
 history: list[dict] = []
+discovery_cache: dict = {"at": 0.0, "items": []}
+
+
+def read_tracked() -> dict[str, dict]:
+    try:
+        raw = json.loads(TRACKED.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {key: value for key, value in raw.items()
+            if isinstance(key, str) and isinstance(value, dict)} if isinstance(raw, dict) else {}
+
+
+def save_tracked(items: dict[str, dict]) -> None:
+    TRACKED.parent.mkdir(parents=True, exist_ok=True)
+    temp = TRACKED.with_suffix(".tmp")
+    temp.write_text(json.dumps(items, indent=2, ensure_ascii=False), encoding="utf-8")
+    os.replace(temp, TRACKED)
+
+
+def candidate(kind: str, source: str, name: str) -> dict:
+    key = hashlib.sha256(f"{kind}:{source}".encode()).hexdigest()[:16]
+    return {"id": key, "kind": kind, "source": source, "name": name[:100]}
+
+
+def discover() -> list[dict]:
+    """Show names and paths, never process arguments or container environment."""
+    now = time.monotonic()
+    with mutex:
+        if now - discovery_cache["at"] < 15:
+            return list(discovery_cache["items"])
+    found: dict[str, dict] = {}
+    commands = [
+        (["docker", "ps", "--format", "{{.Names}}\t{{.Image}}"], "container"),
+        (["systemctl", "list-units", "--type=service", "--state=running", "--plain", "--no-legend"], "service"),
+        (["ps", "-eo", "pid=,args="], "script"),
+    ]
+    for command, kind in commands:
+        try:
+            lines = subprocess.run(command, capture_output=True, text=True, timeout=4,
+                                   check=True).stdout.splitlines()
+        except (OSError, subprocess.SubprocessError):
+            continue
+        for line in lines:
+            if kind == "container":
+                fields = line.split("\t", 1)
+                if len(fields) != 2:
+                    continue
+                name, image = fields
+                item = candidate(kind, name, name)
+                item["detail"] = image[:100]
+            elif kind == "service":
+                unit = line.split(maxsplit=1)[0] if line.strip() else ""
+                if not unit.endswith(".service"):
+                    continue
+                item = candidate(kind, unit, unit.removesuffix(".service"))
+                item["detail"] = "Serviço systemd"
+            else:
+                match = re.match(r"\s*\d+\s+(.+)", line)
+                if not match:
+                    continue
+                args = match.group(1).split()
+                path = next((arg for arg in args[:5] if arg.startswith("/") and
+                             arg.endswith((".py", ".sh"))), None)
+                if not path:
+                    continue
+                item = candidate(kind, path, Path(path).name)
+                item["detail"] = str(Path(path).parent)[:100]
+            found[item["id"]] = item
+    items = sorted(found.values(), key=lambda x: (x["kind"], x["name"].casefold()))
+    with mutex:
+        discovery_cache.update(at=now, items=items)
+    return items
+
+
+def read_remote_gpus() -> list[dict]:
+    try:
+        with sqlite3.connect(f"file:{WORKER_DB}?mode=ro", uri=True, timeout=1) as db:
+            rows = db.execute("SELECT id,last_seen,gpu_name,gpu_memory_mb,backend FROM workers").fetchall()
+    except (OSError, sqlite3.Error):
+        return []
+    now = int(time.time())
+    return [{"node": row[0], "name": row[2], "total_mb": row[3],
+             "online": now - row[1] < 60, "backend": row[4]}
+            for row in rows if row[2]]
+
+
+def remote_gpus() -> list[dict]:
+    """Refresh known workers but never discover a new GPU implicitly."""
+    with mutex:
+        known = set(remote_inventory)
+    return [item for item in read_remote_gpus() if item["node"] in known]
 
 
 def registered_jobs() -> dict[str, dict]:
@@ -66,9 +163,14 @@ def registered_jobs() -> dict[str, dict]:
             default_priority = max(1, min(100, int(item.get("priority", 50))))
         except (TypeError, ValueError):
             continue
+        allowed = item.get("gpus")
+        if allowed is not None and (not isinstance(allowed, list) or
+                                    not all(type(gpu) is int and gpu >= 0 for gpu in allowed)):
+            continue
         result[key] = {"id": key, "name": str(item.get("name", key))[:80],
                        "kind": "batch", "command": command,
-                       "min_free_mb": min_free, "default_priority": default_priority}
+                       "min_free_mb": min_free, "default_priority": default_priority,
+                       "gpus": allowed}
     return result
 
 
@@ -85,16 +187,18 @@ def job_loop() -> None:
                     del running[gpu]
             jobs = registered_jobs()
             queue.sort(key=lambda item: (-priorities.get(item["id"], jobs.get(item["id"], {}).get("default_priority", 50)), item["queued_at"]))
-            for gpu in (0, 1):
+            for metric in gpu_metrics:
+                gpu = metric["index"]
                 if gpu in running or not queue or time.monotonic() - sample_time >= 4:
                     continue
-                metric = gpu_metrics[gpu]
-                if metric.get("util", 100) >= 20 or (gpu == 1 and time.monotonic() < voice_busy_until):
+                if not metric.get("online", True) or metric.get("util") is None or metric["util"] >= 20 or (gpu == 1 and time.monotonic() < voice_busy_until):
                     continue
                 for item in queue[:]:
                     job = jobs.get(item["id"])
                     if job is None:
                         queue.remove(item)
+                        continue
+                    if job["gpus"] is not None and gpu not in job["gpus"]:
                         continue
                     if metric.get("free_mb", 0) < job["min_free_mb"]:
                         continue
@@ -129,7 +233,7 @@ def job_loop() -> None:
 def load_priorities() -> None:
     try:
         values = json.loads(STATE.read_text(encoding="utf-8"))
-        for key in list(priorities) + list(registered_jobs()):
+        for key in list(priorities) + list(registered_jobs()) + list(read_tracked()):
             value = values.get(key)
             if type(value) is int and 1 <= value <= 100:
                 priorities[key] = value
@@ -144,29 +248,56 @@ def save_priorities() -> None:
     os.replace(temporary, STATE)
 
 
-def sample_gpus() -> None:
+def read_gpu_metrics() -> list[dict]:
+    proc = subprocess.run(
+        ["nvidia-smi", "--query-gpu=index,name,uuid,utilization.gpu,memory.used,memory.free,memory.total,temperature.gpu",
+         "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=4, check=True)
+    rows = []
+    for line in proc.stdout.splitlines():
+        fields = [field.strip() for field in line.split(",")]
+        if len(fields) != 8:
+            continue
+        rows.append({"index": int(fields[0]), "name": fields[1], "uuid": fields[2],
+                     "util": int(fields[3]), "used_mb": int(fields[4]),
+                     "free_mb": int(fields[5]), "total_mb": int(fields[6]), "temp_c": int(fields[7])})
+    return rows
+
+
+def reidentify_gpus() -> list[dict]:
+    """Only startup and the explicit admin button may change the GPU roster."""
+    global gpu_metrics, sample_time
+    rows = read_gpu_metrics()
+    remotes = read_remote_gpus()
+    with mutex:
+        gpu_inventory.clear()
+        gpu_inventory.update(row["index"] for row in rows)
+        remote_inventory.clear()
+        remote_inventory.update(item["node"] for item in remotes)
+        gpu_metrics = rows
+        sample_time = time.monotonic() if rows else 0.0
+    return rows
+
+
+def update_gpu_metrics(rows: list[dict], now: float) -> None:
     global gpu_metrics, voice_busy_until, sample_time
+    observed = {row["index"]: row for row in rows}
+    with mutex:
+        gpu_metrics = [observed.get(old["index"], {**old, "util": None})
+                       for old in gpu_metrics]
+        for row in gpu_metrics:
+            row["online"] = row["index"] in observed
+        sample_time = now if gpu_metrics else 0.0
+        gpu1 = next((row for row in gpu_metrics if row["index"] == 1), None)
+        if gpu1 and gpu1.get("util") is not None and gpu1["util"] >= 15 and active[1] == 0 and now - last_embed_on_gpu1 > 2:
+            voice_busy_until = now + 8
+
+
+def sample_gpus() -> None:
+    global sample_time
     while True:
         try:
-            proc = subprocess.run(
-                ["nvidia-smi", "--query-gpu=index,name,utilization.gpu,memory.used,memory.free,temperature.gpu", "--format=csv,noheader,nounits"],
-                capture_output=True, text=True, timeout=4, check=True,
-            )
-            rows = []
-            for line in proc.stdout.splitlines():
-                fields = [field.strip() for field in line.split(",")]
-                rows.append({"index": int(fields[0]), "name": fields[1], "util": int(fields[2]),
-                             "used_mb": int(fields[3]), "free_mb": int(fields[4]), "temp_c": int(fields[5])})
-            if len(rows) >= 2:
-                now = time.monotonic()
-                with mutex:
-                    gpu_metrics = rows[:2]
-                    sample_time = now
-                    # A short Ollama call can leave utilization visible for a sample.
-                    # Wait before classifying other GPU 1 activity as interactive voice.
-                    if rows[1]["util"] >= 15 and active[1] == 0 and now - last_embed_on_gpu1 > 2:
-                        voice_busy_until = now + 8
-        except (OSError, ValueError, IndexError, subprocess.CalledProcessError):
+            update_gpu_metrics(read_gpu_metrics(), time.monotonic())
+        except (OSError, ValueError, subprocess.SubprocessError):
             with mutex:
                 sample_time = 0.0
         time.sleep(1)
@@ -176,8 +307,8 @@ def select_embedding_gpu() -> int:
     """Use GPU 1 only when it is healthy and voice has priority headroom."""
     with mutex:
         now = time.monotonic()
-        gpu1 = gpu_metrics[1]
-        healthy = now - sample_time < 4 and gpu1.get("free_mb", 0) >= 1024
+        gpu1 = next((row for row in gpu_metrics if row["index"] == 1), {})
+        healthy = now - sample_time < 4 and gpu1.get("online", True) and gpu1.get("free_mb", 0) >= 1024
         voice_priority = priorities["voice"] >= priorities["embedding"]
         if not healthy or active[1] or 1 in running or (voice_priority and now < voice_busy_until):
             return 0
@@ -189,21 +320,31 @@ def select_embedding_gpu() -> int:
 
 
 def snapshot() -> dict:
+    jobs = registered_jobs()
+    tracked = read_tracked()
+    detected = discover()
+    detected_ids = {item["id"] for item in detected}
+    remote = remote_gpus()
     with mutex:
-        jobs = registered_jobs()
+        gpu1 = next((row for row in gpu_metrics if row["index"] == 1), {})
         return {"gpus": gpu_metrics, "active": active[:], "requests": requests[:],
                 "voice_busy": time.monotonic() < voice_busy_until,
                 "workloads": [{"id": key, **item, "priority": priorities[key]}
                               for key, item in DEFAULTS.items()] +
                              [{"id": key, "name": item["name"], "kind": "batch",
-                               "priority": priorities.get(key, item["default_priority"])}
-                              for key, item in jobs.items()],
+                               "priority": priorities.get(key, item["default_priority"]),
+                               "gpus": item["gpus"]}
+                              for key, item in jobs.items()] +
+                             [{"id": key, **item, "kind": "observed", "detected": key in detected_ids,
+                               "priority": priorities.get(key, 50)} for key, item in tracked.items()],
+                "discoveries": [item for item in detected if item["id"] not in tracked],
+                "remote_gpus": remote,
                 "queue": [{key: value for key, value in item.items() if key != "command"}
                           for item in queue],
                 "running_jobs": [item for _, item in running.values()],
                 "history": history[:10],
                 "gpu1_available": time.monotonic() - sample_time < 4 and
-                                  gpu_metrics[1].get("free_mb", 0) >= 1024}
+                                  gpu1.get("free_mb", 0) >= 1024}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -242,6 +383,57 @@ class Handler(BaseHTTPRequestHandler):
             return self.proxy(body)
         if not self.admin() or self.headers.get("X-Requested-With") != "ProArteLab":
             return self.reply(403, b'{"error":"admin only"}')
+        if self.path == "/api/manager/gpus/reidentify":
+            try:
+                reidentify_gpus()
+            except (OSError, ValueError, subprocess.SubprocessError):
+                return self.reply(503, b'{"error":"nvidia-smi unavailable"}')
+            return self.reply(200, json.dumps(snapshot()).encode())
+        if self.path == "/api/manager/discoveries/add":
+            try:
+                key = json.loads(body)["id"]
+                item = next(item for item in discover() if item["id"] == key)
+            except (ValueError, KeyError, TypeError, StopIteration):
+                return self.reply(400, b'{"error":"unknown detection"}')
+            with mutex:
+                tracked = read_tracked()
+                tracked[key] = {field: item[field] for field in ("name", "kind", "source")}
+                save_tracked(tracked)
+                priorities.setdefault(key, 50)
+                save_priorities()
+            return self.reply(200, json.dumps(snapshot()).encode())
+        if self.path == "/api/manager/discoveries/manual":
+            try:
+                source = Path(json.loads(body)["path"]).resolve(strict=True)
+                roots = [Path(root).resolve() for root in os.environ.get(
+                    "GPU_MANAGER_SCRIPT_ROOTS", "/mnt/homelab-data/apps,/home/proartelab").split(",")]
+                if not source.is_file() or source.suffix not in (".py", ".sh") or not any(
+                    source.is_relative_to(root) for root in roots):
+                    raise ValueError
+            except (OSError, ValueError, KeyError, TypeError):
+                return self.reply(400, b'{"error":"script path not allowed"}')
+            item = candidate("script", str(source), source.name)
+            with mutex:
+                tracked = read_tracked()
+                tracked[item["id"]] = {field: item[field] for field in ("name", "kind", "source")}
+                save_tracked(tracked)
+                priorities.setdefault(item["id"], 50)
+                save_priorities()
+            return self.reply(200, json.dumps(snapshot()).encode())
+        if self.path == "/api/manager/tracked/remove":
+            try:
+                key = json.loads(body)["id"]
+            except (ValueError, KeyError, TypeError):
+                return self.reply(400, b'{"error":"id required"}')
+            with mutex:
+                tracked = read_tracked()
+                if key not in tracked:
+                    return self.reply(404, b'{"error":"not tracked"}')
+                del tracked[key]
+                save_tracked(tracked)
+                priorities.pop(key, None)
+                save_priorities()
+            return self.reply(200, json.dumps(snapshot()).encode())
         parts = self.path.strip("/").split("/")
         jobs = registered_jobs()
         if len(parts) != 4 or parts[:2] != ["api", "manager"] or (parts[2] not in priorities and parts[2] not in jobs):
@@ -307,6 +499,10 @@ class DrainingHTTPServer(ThreadingHTTPServer):
 
 if __name__ == "__main__":
     load_priorities()
+    try:
+        reidentify_gpus()
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
     threading.Thread(target=sample_gpus, daemon=True).start()
     threading.Thread(target=job_loop, daemon=True).start()
     server = DrainingHTTPServer((HOST, PORT), Handler)

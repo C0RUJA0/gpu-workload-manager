@@ -2,65 +2,84 @@
 <html lang="pt-BR">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Gerenciador Tesla K80 · ProArteLab</title>
+<title>Gerenciador de GPUs · ProArteLab</title>
 <style>
-  :root{font-family:Inter,ui-sans-serif,system-ui,sans-serif;color:#f3f4f6;background:#0c0e11}
-  *{box-sizing:border-box}body{margin:0}main{max-width:1200px;margin:auto;padding:30px 24px 60px}
-  header{display:flex;align-items:center;justify-content:space-between;gap:20px;margin-bottom:30px}
-  .eyebrow{color:#fa6633;font-size:12px;font-weight:800;letter-spacing:.14em;text-transform:uppercase}
-  h1{font-size:clamp(25px,3vw,40px);margin:7px 0}p{color:#a5aab4;margin:0;line-height:1.5}
-  .badge{padding:8px 12px;border:1px solid #34383e;border-radius:999px;color:#a5aab4;font-size:13px}
-  .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
-  .card{background:#191c21;border:1px solid #34383e;border-radius:16px;padding:22px;min-width:0}
-  .card h2{font-size:18px;margin:0 0 4px}.sub{font-size:13px;color:#a5aab4}
-  .row{display:flex;align-items:center;justify-content:space-between;gap:12px}
-  .metric{font-size:31px;font-weight:750;margin:22px 0 4px}.meter{height:9px;background:#30343a;border-radius:99px;overflow:hidden;margin:15px 0 8px}
-  .meter>span{display:block;height:100%;background:#f16632;border-radius:99px;transition:width .3s}
-  .section{margin-top:27px}.section h2{font-size:20px;margin:0 0 14px}
-  .workloads{display:grid;gap:12px}.work{display:grid;grid-template-columns:minmax(180px,1fr) 110px 160px auto;align-items:center;gap:20px}
-  label{font-size:12px;color:#a5aab4;display:block;margin-bottom:5px}input[type=number]{width:80px;background:#0f1115;border:1px solid #444951;border-radius:8px;color:#fff;padding:10px;font:inherit}
-  button{background:#fa6633;color:#141414;border:0;border-radius:8px;padding:11px 15px;font-weight:750;cursor:pointer}button:hover{background:#ff865d}button:disabled{opacity:.5;cursor:wait}
-  .note{border-left:3px solid #fa6633;padding:12px 16px;background:#191c21;margin-top:24px;border-radius:0 10px 10px 0}
-  .status{font-size:13px;color:#97d7a6}.status.busy{color:#ffc783}
-  #message{min-height:22px;color:#97d7a6;font-size:13px;margin-top:12px}
-  @media(max-width:720px){.grid{grid-template-columns:1fr}.work{grid-template-columns:1fr 90px;gap:10px}.work button{grid-column:1/-1}}
+:root{font-family:Inter,system-ui,sans-serif;color:#f5f5f6;background:#0d0e11}
+*{box-sizing:border-box}body{margin:0}main{max-width:1280px;margin:auto;padding:30px 24px 64px}
+header,.row{display:flex;align-items:center;justify-content:space-between;gap:15px}header{align-items:flex-start;margin-bottom:28px}
+.eyebrow{color:#fa6633;font-size:11px;font-weight:800;letter-spacing:.14em;text-transform:uppercase}
+h1{font-size:clamp(28px,3vw,40px);margin:7px 0}h2{font-size:20px;margin:0 0 12px}h3{font-size:16px;margin:0}
+p,.sub{color:#a9adb5;line-height:1.5}.sub{font-size:13px}p{margin:0}
+.actions{display:flex;align-items:center;gap:9px;flex-wrap:wrap;justify-content:flex-end}
+button{background:#f56632;border:1px solid #f56632;color:#141414;border-radius:9px;padding:10px 14px;font:inherit;font-size:13px;font-weight:750;cursor:pointer}
+button:hover{background:#ff8559}button:disabled{opacity:.5;cursor:wait}
+.secondary{background:#1d2026;color:#f5f5f6;border-color:#3a3e45}.secondary:hover{background:#30343b}
+.small{padding:7px 10px;font-size:12px}.badge{font-size:12px;color:#afb2ba}
+.section{margin-top:30px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:14px}
+.card{background:#1b1e23;border:1px solid #353940;border-radius:14px;padding:18px;min-width:0}
+.metric{font-size:28px;font-weight:780;margin:18px 0 2px}.meter{height:8px;background:#30343a;border-radius:99px;overflow:hidden;margin:13px 0 8px}.meter span{display:block;height:100%;background:#f56632;border-radius:99px}
+.status{font-size:12px;color:#82d399}.status.off{color:#ff8e83}
+.workloads{display:grid;gap:10px}.work{display:grid;grid-template-columns:minmax(180px,1fr) 80px minmax(150px,1fr) auto;gap:14px;align-items:center}
+.work strong{overflow-wrap:anywhere}.work-actions{display:flex;gap:7px;justify-content:flex-end;flex-wrap:wrap}
+label{font-size:12px;color:#a9adb5;display:block;margin-bottom:5px}
+input,select{background:#101216;border:1px solid #41464e;color:#fff;border-radius:8px;padding:9px 10px;font:inherit;font-size:13px}
+input[type=number]{width:75px}input[type=search],input[type=text]{width:100%}
+.note{border-left:3px solid #f56632;background:#1b1e23;padding:13px 16px;border-radius:0 9px 9px 0;margin-top:28px;font-size:13px;color:#aeb3bc}
+#message{min-height:20px;color:#82d399;font-size:13px;margin-top:10px}
+.anchor{position:relative}.popover{position:absolute;right:0;top:calc(100% + 10px);width:min(450px,calc(100vw - 32px));max-height:min(70vh,650px);overflow:auto;padding:16px;background:#23262c;border:1px solid #4b5059;border-radius:13px;box-shadow:0 24px 70px #000b;z-index:10}
+.popover[hidden]{display:none}.popover h3{margin-bottom:12px}.filters{display:grid;grid-template-columns:1fr 125px;gap:8px}
+.candidate{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid #3b3f46}
+.candidate strong{display:block;font-size:13px}.candidate .sub{font-size:11px;overflow-wrap:anywhere}
+.manual{border-top:1px solid #41464e;margin-top:12px;padding-top:12px}.manual .row{margin-top:7px}
+.empty{padding:18px;color:#9fa4ad;background:#191c21;border:1px dashed #444951;border-radius:10px}
+@media(max-width:760px){header{display:block}.actions{justify-content:flex-start;margin-top:20px}.work{grid-template-columns:1fr 80px}.work .sub,.work-actions{grid-column:1/-1}.work-actions{justify-content:flex-start}}
 </style>
 <main>
-  <header><div><div class="eyebrow">ProArteLab · Recursos</div><h1>Gerenciador Tesla K80</h1><p>Prioridades e uso das duas GPUs em tempo real.</p></div><div class="badge" id="updated">A carregar…</div></header>
-  <div class="grid" id="gpus"></div>
-  <section class="section"><h2>Trabalhos registados</h2><div class="workloads" id="workloads"></div><div id="message" role="status"></div></section>
-  <section class="section"><h2>Fila de scripts</h2><div class="card" id="queue">Nenhum script na fila.</div></section>
-  <div class="note"><strong>Como funciona</strong><p>Prioridade 100 é a mais alta. A voz reserva a GPU 1 para novos scripts de prioridade menor ou igual. Chamadas curtas de embeddings podem usar a GPU livre e deixam de ser enviadas à GPU 1 quando a voz está ativa. O painel não interrompe processos CUDA em andamento.</p></div>
+<header><div><div class="eyebrow">ProArteLab · Recursos</div><h1>Gerenciador de GPUs</h1><p>Placas, cargas e prioridades em um só lugar.</p></div>
+<div class="actions"><span class="badge" id="updated">A carregar…</span><button class="secondary" id="rescan">Reidentificar placas</button>
+<div class="anchor"><button id="add-button" aria-expanded="false" aria-controls="popover">+ Adicionar app/script</button>
+<div class="popover" id="popover" hidden><h3>Adicionar app/script</h3><div class="filters"><input type="search" id="search" placeholder="Pesquisar detecções…" aria-label="Pesquisar detecções"><select id="filter" aria-label="Tipo"><option value="all">Todos</option><option value="container">Apps</option><option value="service">Serviços</option><option value="script">Scripts</option></select></div>
+<div id="candidates"></div><div class="manual"><label for="manual-path">Adicionar script pelo caminho no servidor</label><div class="row"><input type="text" id="manual-path" placeholder="/mnt/homelab-data/apps/exemplo/script.py"><button class="small" id="manual-add">Adicionar</button></div></div></div></div></div></header>
+<section><div class="row"><h2>Placas disponíveis</h2><span class="sub">Identificadas ao iniciar ou pelo botão acima</span></div><div class="grid" id="gpus"></div></section>
+<section class="section"><h2>PCs conectados</h2><div class="grid" id="remote"></div></section>
+<section class="section"><h2>Cargas cadastradas</h2><div class="workloads" id="workloads"></div><div id="message" role="status"></div></section>
+<section class="section"><h2>Fila de scripts</h2><div class="card" id="queue">Nenhum script na fila.</div></section>
+<div class="note">Prioridades organizam novos trabalhos. Processos em execução não são interrompidos nem movidos. Apps e scripts descobertos entram como acompanhados; apenas scripts previamente preparados para a fila podem ser executados aqui.</div>
 </main>
 <script>
 const $=s=>document.querySelector(s);
-let saved={};
-async function refresh(){
-  try{
-    const res=await fetch('api/manager/status',{cache:'no-store'});
-    if(!res.ok)throw new Error('Sem acesso ao gerenciador');
-    const data=await res.json();
-    $('#updated').textContent='Atualizado '+new Date().toLocaleTimeString('pt-BR');
-    $('#gpus').innerHTML=data.gpus.map((g,i)=>`<article class="card"><div class="row"><div><h2>GPU ${i}</h2><div class="sub">${g.name||'Tesla K80'}</div></div><span class="status ${i===1&&data.voice_busy?'busy':''}">${i===1&&data.voice_busy?'Voz ativa':'Disponível'}</span></div><div class="metric">${g.util??'—'}%</div><div class="sub">Uso do processador gráfico</div><div class="meter"><span style="width:${g.util||0}%"></span></div><div class="row sub"><span>${g.used_mb??'—'} MB em uso</span><span>${g.temp_c??'—'} °C</span></div></article>`).join('');
-    const holder=$('#workloads');
-    const focus=document.activeElement?.dataset?.id;
-    if(!focus || !holder.querySelector(`[data-id="${focus}"]`)){
-      holder.innerHTML=data.workloads.map(w=>`<article class="card work"><div><strong>${w.name}</strong><div class="sub">${w.kind==='interactive'?'Serviço interativo':w.kind==='batch'?'Script em fila':'Serviço de processamento'}</div></div><div><label for="p-${w.id}">Prioridade</label><input type="number" id="p-${w.id}" data-id="${w.id}" min="1" max="100" value="${w.priority}"></div><button data-save="${w.id}">Guardar</button>${w.kind==='batch'?`<button data-run="${w.id}">Executar</button>`:''}</article>`).join('');
-    }
-    saved=Object.fromEntries(data.workloads.map(w=>[w.id,w.priority]));
-    const queued=data.queue.map(j=>`${j.id} · aguardando`),running=data.running_jobs.map(j=>`${j.id} · GPU ${j.gpu} · em execução`);
-    $('#queue').textContent=[...running,...queued].join(' | ')||'Nenhum script na fila.';
-  }catch(e){$('#updated').textContent='Sem ligação';$('#message').textContent=e.message}
-}
-document.addEventListener('click',async e=>{
-  const run=e.target.dataset?.run;
-  if(run){e.target.disabled=true;try{const r=await fetch(`api/manager/${run}/enqueue`,{method:'POST',headers:{'X-Requested-With':'ProArteLab'}});if(!r.ok)throw new Error('Não foi possível colocar na fila.');$('#message').textContent='Script adicionado à fila.';await refresh()}catch(err){$('#message').textContent=err.message}finally{e.target.disabled=false}return}
-  const id=e.target.dataset?.save;if(!id)return;
-  const input=document.querySelector(`[data-id="${id}"]`),value=Number(input.value);
-  if(!Number.isInteger(value)||value<1||value>100){$('#message').textContent='Use uma prioridade entre 1 e 100.';return}
-  e.target.disabled=true;
-  try{const r=await fetch(`api/manager/${id}/priority`,{method:'POST',headers:{'Content-Type':'application/json','X-Requested-With':'ProArteLab'},body:JSON.stringify({priority:value})});if(!r.ok)throw new Error('Não foi possível guardar.');$('#message').textContent='Prioridade guardada.';await refresh()}catch(err){$('#message').textContent=err.message}finally{e.target.disabled=false}
-});
+let state={discoveries:[],workloads:[]};
+function node(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=String(text);return n}
+function clear(el){el.replaceChildren()}
+function button(label,cls,action){const b=node('button',cls,label);b.onclick=async()=>{b.disabled=true;try{await action()}catch(e){message(e.message,true)}finally{b.disabled=false}};return b}
+function message(text,error=false){const m=$('#message');m.style.color=error?'#ff8e83':'#82d399';m.textContent=text}
+async function api(path,payload){const r=await fetch('api/manager/'+path,{method:'POST',headers:{'Content-Type':'application/json','X-Requested-With':'ProArteLab'},body:JSON.stringify(payload||{})});if(!r.ok){let e;try{e=(await r.json()).error}catch{}throw Error(e||'Operação indisponível')}return r.json()}
+function card(parent,title,subtitle){const c=node('article','card');c.append(node('h3','',title),node('div','sub',subtitle));parent.append(c);return c}
+function renderCandidates(){const root=$('#candidates');clear(root);const query=$('#search').value.trim().toLowerCase(),filter=$('#filter').value;const items=state.discoveries.filter(x=>(filter==='all'||x.kind===filter)&&(x.name+' '+(x.detail||'')).toLowerCase().includes(query));
+if(!items.length){root.append(node('div','empty','Nenhuma detecção nesta lista.'));return}
+for(const item of items){const row=node('div','candidate'),info=node('div');info.append(node('strong','',item.name),node('div','sub',(item.kind==='container'?'Container':item.kind==='service'?'Serviço':'Script')+' · '+(item.detail||'')));
+row.append(info,button('Adicionar','small secondary',async()=>{render(await api('discoveries/add',{id:item.id}));message('Adicionado para acompanhamento.')}));root.append(row)}}
+function render(data){state=data;$('#updated').textContent='Atualizado '+new Date().toLocaleTimeString('pt-BR');
+const gpus=$('#gpus');clear(gpus);if(!data.gpus.length)gpus.append(node('div','empty','Nenhuma GPU identificada. Use “Reidentificar placas” após conectar uma placa.'));
+for(const gpu of data.gpus){const c=card(gpus,'GPU '+gpu.index,gpu.name);const line=node('div','row');line.append(node('span','metric',(gpu.util??'—')+'%'),node('span','status'+(gpu.online===false?' off':''),gpu.online===false?'Desconectada':'Disponível'));c.append(line);
+const meter=node('div','meter'),fill=node('span');fill.style.width=Math.max(0,Math.min(100,gpu.util||0))+'%';meter.append(fill);c.append(meter,node('div','sub',(gpu.used_mb??'—')+' / '+(gpu.total_mb??'—')+' MB · '+(gpu.temp_c??'—')+' °C'))}
+const remote=$('#remote');clear(remote);if(!data.remote_gpus.length)remote.append(node('div','empty','Nenhum trabalhador com GPU registrado.'));
+for(const gpu of data.remote_gpus){const c=card(remote,gpu.node,gpu.name+' · '+(gpu.total_mb||'—')+' MB');c.append(node('div','status'+(gpu.online?'':' off'),gpu.online?'Conectado':'Desconectado'),node('div','sub','Monitoramento pelo trabalhador de OCR'))}
+const work=$('#workloads');if(!(work.contains(document.activeElement)&&document.activeElement.tagName==='INPUT')){clear(work);for(const item of data.workloads){const c=node('article','card work'),name=node('div');name.append(node('strong','',item.name));
+const detail=item.kind==='observed'?'Acompanhado · '+(item.detected?'detectado':'não detectado agora'):item.kind==='batch'?'Script agendável · '+(item.gpus?'GPU '+item.gpus.join(', '):'qualquer GPU'):'Serviço · roteamento K80';
+name.append(node('div','sub',detail));const field=node('div'),label=node('label','','Prioridade'),input=node('input');input.type='number';input.min='1';input.max='100';input.value=item.priority;field.append(label,input);
+const desc=node('div','sub',item.kind==='observed'?'Acompanhamento sem alterar a execução.':'Aplica-se a novos trabalhos.');const actions=node('div','work-actions');
+if(item.kind!=='observed')actions.append(button('Guardar','small secondary',async()=>{const priority=Number(input.value);if(!Number.isInteger(priority)||priority<1||priority>100)throw Error('Use prioridade entre 1 e 100.');render(await api(item.id+'/priority',{priority}));message('Prioridade guardada.')}));
+else{field.replaceChildren(node('div','sub','Monitorado'))}
+if(item.kind==='batch')actions.append(button('Executar','small',async()=>{render(await api(item.id+'/enqueue'));message('Script adicionado à fila.')}));
+if(item.kind==='observed')actions.append(button('Remover','small secondary',async()=>{render(await api('tracked/remove',{id:item.id}));message('Carga removida do painel.')}));
+c.append(name,field,desc,actions);work.append(c)}}$('#queue').textContent=[...data.running_jobs.map(x=>x.id+' · GPU '+x.gpu+' · em execução'),...data.queue.map(x=>x.id+' · aguardando')].join(' | ')||'Nenhum script na fila.';renderCandidates()}
+async function refresh(){try{const r=await fetch('api/manager/status',{cache:'no-store'});if(!r.ok)throw Error('Sem acesso ao gerenciador');render(await r.json())}catch(e){$('#updated').textContent='Sem ligação';message(e.message,true)}}
+$('#add-button').onclick=()=>{const p=$('#popover');p.hidden=!p.hidden;$('#add-button').setAttribute('aria-expanded',String(!p.hidden));if(!p.hidden)$('#search').focus()};
+document.addEventListener('click',e=>{if(!e.target.closest('.anchor')){$('#popover').hidden=true;$('#add-button').setAttribute('aria-expanded','false')}});
+$('#search').oninput=renderCandidates;$('#filter').onchange=renderCandidates;
+$('#rescan').onclick=async e=>{e.target.disabled=true;try{render(await api('gpus/reidentify'));message('Placas reidentificadas.')}catch(err){message(err.message,true)}finally{e.target.disabled=false}};
+$('#manual-add').onclick=async e=>{const path=$('#manual-path').value.trim();if(!path)return message('Informe o caminho do script.',true);e.target.disabled=true;try{render(await api('discoveries/manual',{path}));$('#manual-path').value='';message('Script adicionado para acompanhamento.')}catch(err){message(err.message,true)}finally{e.target.disabled=false}};
 refresh();setInterval(refresh,5000);
 </script>
 </html>
