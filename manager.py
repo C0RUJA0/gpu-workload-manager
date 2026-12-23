@@ -440,24 +440,6 @@ class Handler(BaseHTTPRequestHandler):
                 priorities.setdefault(key, 50)
                 save_priorities()
             return self.reply(200, json.dumps(snapshot()).encode())
-        if self.path == "/api/manager/discoveries/manual":
-            try:
-                source = Path(json.loads(body)["path"]).resolve(strict=True)
-                roots = [Path(root).resolve() for root in os.environ.get(
-                    "GPU_MANAGER_SCRIPT_ROOTS", "/mnt/homelab-data/apps,/home/proartelab").split(",")]
-                if not source.is_file() or source.suffix not in (".py", ".sh") or not any(
-                    source.is_relative_to(root) for root in roots):
-                    raise ValueError
-            except (OSError, ValueError, KeyError, TypeError):
-                return self.reply(400, b'{"error":"script path not allowed"}')
-            item = candidate("script", str(source), source.name)
-            with mutex:
-                tracked = read_tracked()
-                tracked[item["id"]] = {field: item[field] for field in ("name", "kind", "source")}
-                save_tracked(tracked)
-                priorities.setdefault(item["id"], 50)
-                save_priorities()
-            return self.reply(200, json.dumps(snapshot()).encode())
         if self.path == "/api/manager/tracked/remove":
             try:
                 key = json.loads(body)["id"]

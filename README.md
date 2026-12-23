@@ -4,7 +4,7 @@ A web panel that identifies every local NVIDIA GPU at startup, displays connecte
 
 The **Reidentify GPUs** button is the only way to change the detected local or remote GPU list after startup. Utilization, memory, temperature and worker online status continue to refresh automatically for the GPUs already identified. A newly attached GPU or connected PC is not added until the button is pressed or the service restarts.
 
-The **Add app/script** menu lists only processes currently reported by `nvidia-smi` as using a local GPU, then associates each process with its Docker container, systemd service or Python/shell script when possible. GPU memory use is shown for each detection. Adding one records it for monitoring; the manager does not alter or restart a process discovered this way. A script path can also be added manually when it is inside an allowed directory; this is explicitly separate from GPU detection. Only jobs explicitly defined by the server administrator in `jobs.json` can be executed from the queue. Remote OCR workers are shown for visibility; this manager does not launch arbitrary commands on those PCs.
+The **Add app/script** menu lists only processes currently reported by `nvidia-smi` as using a local GPU, then associates each process with its Docker container, systemd service or Python/shell script when possible. GPU memory use is shown for each detection. Adding one records it for monitoring; the manager does not alter or restart a process discovered this way. Only jobs explicitly defined by the server administrator in `jobs.json` can be executed from the queue. Remote OCR workers are shown for visibility; this manager does not launch arbitrary commands on those PCs.
 
 ## Current scheduling rules
 
@@ -28,7 +28,7 @@ Set `K80_GPU0_PORT`, `K80_GPU1_PORT`, and `K80_MANAGER_PORT` if your Ollama port
 
 The web panel is at `/`. It and `/api/manager/*` require `X-ProArte-Role: admin`; deploy it behind an authenticated reverse proxy that **removes any client supplied copy** of that header and inserts its own role value. `/health` and Ollama API paths are intended for internal clients and must not be exposed publicly.
 
-For a batch script, copy `jobs.example.json` to `jobs.json` in the manager home and replace the example with absolute executable commands. HTTP clients can queue registered commands but cannot supply commands. Batch jobs inherit `CUDA_VISIBLE_DEVICES` and `NVIDIA_VISIBLE_DEVICES` for the selected GPU. Their output is kept in `logs/`. Priority changes persist in `state.json`; monitored apps persist in `tracked.json`. Add each job's required dependencies to the host or its launcher script. `GPU_MANAGER_SCRIPT_ROOTS` changes the comma-separated directories allowed for manual script registration. `GPU_MANAGER_WORKER_DB` points to the optional OCR worker SQLite database.
+For a batch script, copy `jobs.example.json` to `jobs.json` in the manager home and replace the example with absolute executable commands. HTTP clients can queue registered commands but cannot supply commands. Batch jobs inherit `CUDA_VISIBLE_DEVICES` and `NVIDIA_VISIBLE_DEVICES` for the selected GPU. Their output is kept in `logs/`. Priority changes persist in `state.json`; monitored apps persist in `tracked.json`. Add each job's required dependencies to the host or its launcher script. `GPU_MANAGER_WORKER_DB` points to the optional OCR worker SQLite database.
 
 ## Limits
 

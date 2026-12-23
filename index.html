@@ -30,7 +30,6 @@ input[type=number]{width:75px}input[type=search],input[type=text]{width:100%}
 .popover[hidden]{display:none}.popover h3{margin-bottom:12px}.filters{display:grid;grid-template-columns:1fr 125px;gap:8px}
 .candidate{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid #3b3f46}
 .candidate strong{display:block;font-size:13px}.candidate .sub{font-size:11px;overflow-wrap:anywhere}
-.manual{border-top:1px solid #41464e;margin-top:12px;padding-top:12px}.manual .row{margin-top:7px}
 .empty{padding:18px;color:#9fa4ad;background:#191c21;border:1px dashed #444951;border-radius:10px}
 @media(max-width:760px){header{display:block}.actions{justify-content:flex-start;margin-top:20px}.work{grid-template-columns:1fr 80px}.work .sub,.work-actions{grid-column:1/-1}.work-actions{justify-content:flex-start}}
 </style>
@@ -39,7 +38,7 @@ input[type=number]{width:75px}input[type=search],input[type=text]{width:100%}
 <div class="actions"><span class="badge" id="updated">A carregar…</span><button class="secondary" id="rescan">Reidentificar placas</button>
 <div class="anchor"><button id="add-button" aria-expanded="false" aria-controls="popover">+ Adicionar app/script</button>
 <div class="popover" id="popover" hidden><h3>Adicionar app/script</h3><div class="filters"><input type="search" id="search" placeholder="Pesquisar detecções…" aria-label="Pesquisar detecções"><select id="filter" aria-label="Tipo"><option value="all">Todos</option><option value="container">Apps</option><option value="service">Serviços</option><option value="script">Scripts</option><option value="process">Processos</option></select></div>
-<div id="candidates"></div><div class="manual"><label for="manual-path">Cadastrar script por caminho (sem detecção)</label><div class="row"><input type="text" id="manual-path" placeholder="/mnt/homelab-data/apps/exemplo/script.py"><button class="small" id="manual-add">Adicionar</button></div></div></div></div></div></header>
+<div id="candidates"></div></div></div></div></header>
 <section><div class="row"><h2>Placas disponíveis</h2><span class="sub">Identificadas ao iniciar ou pelo botão acima</span></div><div class="grid" id="gpus"></div></section>
 <section class="section"><h2>PCs conectados</h2><div class="grid" id="remote"></div></section>
 <section class="section"><h2>Cargas cadastradas</h2><div class="workloads" id="workloads"></div><div id="message" role="status"></div></section>
@@ -79,7 +78,6 @@ $('#add-button').onclick=()=>{const p=$('#popover');p.hidden=!p.hidden;$('#add-b
 document.addEventListener('click',e=>{if(!e.target.closest('.anchor')){$('#popover').hidden=true;$('#add-button').setAttribute('aria-expanded','false')}});
 $('#search').oninput=renderCandidates;$('#filter').onchange=renderCandidates;
 $('#rescan').onclick=async e=>{e.target.disabled=true;try{render(await api('gpus/reidentify'));message('Placas reidentificadas.')}catch(err){message(err.message,true)}finally{e.target.disabled=false}};
-$('#manual-add').onclick=async e=>{const path=$('#manual-path').value.trim();if(!path)return message('Informe o caminho do script.',true);e.target.disabled=true;try{render(await api('discoveries/manual',{path}));$('#manual-path').value='';message('Script adicionado para acompanhamento.')}catch(err){message(err.message,true)}finally{e.target.disabled=false}};
 refresh();setInterval(refresh,5000);
 </script>
 </html>
