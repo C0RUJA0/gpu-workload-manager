@@ -4,7 +4,7 @@ A web panel that identifies every local NVIDIA GPU at startup, displays connecte
 
 The **Reidentify GPUs** button is the only way to change the detected local or remote GPU list after startup. Utilization, memory, temperature and worker online status continue to refresh automatically for the GPUs already identified. A newly attached GPU or connected PC is not added until the button is pressed or the service restarts.
 
-The **Add app/script** menu lists running Docker containers, systemd services and Python/shell scripts. Adding one records it for monitoring; the manager does not alter or restart a process discovered this way. A script path can also be added manually when it is inside an allowed directory. Only jobs explicitly defined by the server administrator in `jobs.json` can be executed from the queue. Remote OCR workers are shown for visibility; this manager does not launch arbitrary commands on those PCs.
+The **Add app/script** menu lists only processes currently reported by `nvidia-smi` as using a local GPU, then associates each process with its Docker container, systemd service or Python/shell script when possible. GPU memory use is shown for each detection. Adding one records it for monitoring; the manager does not alter or restart a process discovered this way. A script path can also be added manually when it is inside an allowed directory; this is explicitly separate from GPU detection. Only jobs explicitly defined by the server administrator in `jobs.json` can be executed from the queue. Remote OCR workers are shown for visibility; this manager does not launch arbitrary commands on those PCs.
 
 ## Current scheduling rules
 

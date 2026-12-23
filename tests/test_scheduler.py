@@ -73,6 +73,15 @@ class SchedulingTests(unittest.TestCase):
                 manager.reidentify_gpus()
             self.assertEqual([gpu["node"] for gpu in manager.remote_gpus()], ["existing", "new"])
 
+    def test_discovery_excludes_apps_without_gpu_processes(self):
+        manager.gpu_metrics = [{"index": 0, "uuid": "GPU-test"}]
+        manager.discovery_cache["at"] = 0
+        def run(command, **_):
+            output = "" if command[0] == "nvidia-smi" else "a" * 64 + "\tunrelated-app\tunrelated-image\n"
+            return type("Result", (), {"stdout": output})()
+        with patch.object(manager.subprocess, "run", side_effect=run):
+            self.assertEqual(manager.discover(), [])
+
 
 if __name__ == "__main__":
     unittest.main()

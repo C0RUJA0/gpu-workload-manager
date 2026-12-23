@@ -73,50 +73,86 @@ def candidate(kind: str, source: str, name: str) -> dict:
 
 
 def discover() -> list[dict]:
-    """Show names and paths, never process arguments or container environment."""
+    """Discover only processes reported by NVIDIA as current GPU users."""
     now = time.monotonic()
     with mutex:
-        if now - discovery_cache["at"] < 15:
+        if now - discovery_cache["at"] < 5:
             return list(discovery_cache["items"])
+        gpu_by_uuid = {row["uuid"]: row["index"] for row in gpu_metrics if "uuid" in row}
     found: dict[str, dict] = {}
-    commands = [
-        (["docker", "ps", "--format", "{{.Names}}\t{{.Image}}"], "container"),
-        (["systemctl", "list-units", "--type=service", "--state=running", "--plain", "--no-legend"], "service"),
-        (["ps", "-eo", "pid=,args="], "script"),
-    ]
-    for command, kind in commands:
-        try:
-            lines = subprocess.run(command, capture_output=True, text=True, timeout=4,
-                                   check=True).stdout.splitlines()
-        except (OSError, subprocess.SubprocessError):
+    try:
+        gpu_lines = subprocess.run(
+            ["nvidia-smi", "--query-compute-apps=gpu_uuid,pid,process_name,used_gpu_memory",
+             "--format=csv,noheader,nounits"], capture_output=True, text=True,
+            timeout=4, check=True).stdout.splitlines()
+    except (OSError, subprocess.SubprocessError):
+        gpu_lines = []
+    try:
+        docker_lines = subprocess.run(
+            ["docker", "ps", "--no-trunc", "--format", "{{.ID}}\t{{.Names}}\t{{.Image}}"],
+            capture_output=True, text=True, timeout=4, check=True).stdout.splitlines()
+    except (OSError, subprocess.SubprocessError):
+        docker_lines = []
+    containers = {}
+    for line in docker_lines:
+        parts = line.split("\t", 2)
+        if len(parts) == 3 and re.fullmatch(r"[0-9a-f]{64}", parts[0]):
+            containers[parts[0]] = (parts[1], parts[2])
+    for line in gpu_lines:
+        parts = [field.strip() for field in line.split(",", 3)]
+        if len(parts) != 4 or parts[0] not in gpu_by_uuid:
             continue
-        for line in lines:
-            if kind == "container":
-                fields = line.split("\t", 1)
-                if len(fields) != 2:
-                    continue
-                name, image = fields
-                item = candidate(kind, name, name)
-                item["detail"] = image[:100]
-            elif kind == "service":
-                unit = line.split(maxsplit=1)[0] if line.strip() else ""
-                if not unit.endswith(".service"):
-                    continue
-                item = candidate(kind, unit, unit.removesuffix(".service"))
-                item["detail"] = "Serviço systemd"
+        try:
+            pid = int(parts[1])
+        except ValueError:
+            continue
+        try:
+            used_mb = int(parts[3])
+        except ValueError:
+            used_mb = 0
+        proc = Path("/proc") / str(pid)
+        try:
+            cgroup = (proc / "cgroup").read_text(errors="replace")
+        except OSError:
+            cgroup = ""
+        container_match = re.search(r"docker[-/]([0-9a-f]{64})(?:\.scope|/|$)", cgroup)
+        if container_match and container_match.group(1) in containers:
+            name, image = containers[container_match.group(1)]
+            item = candidate("container", name, name)
+            detail = image
+        else:
+            unit_match = re.search(r"/([\w@.-]+\.service)(?:/|$)", cgroup)
+            try:
+                args = (proc / "cmdline").read_bytes().decode(errors="replace").split("\0")[:5]
+            except OSError:
+                args = []
+            script = next((arg for arg in args if arg.startswith("/") and
+                           arg.endswith((".py", ".sh"))), None)
+            if script:
+                item = candidate("script", script, Path(script).name)
+                detail = str(Path(script).parent)
+            elif unit_match:
+                unit = unit_match.group(1)
+                item = candidate("service", unit, unit.removesuffix(".service"))
+                detail = "Serviço systemd"
             else:
-                match = re.match(r"\s*\d+\s+(.+)", line)
-                if not match:
-                    continue
-                args = match.group(1).split()
-                path = next((arg for arg in args[:5] if arg.startswith("/") and
-                             arg.endswith((".py", ".sh"))), None)
-                if not path:
-                    continue
-                item = candidate(kind, path, Path(path).name)
-                item["detail"] = str(Path(path).parent)[:100]
+                process = parts[2] or "processo"
+                item = candidate("process", process, Path(process).name)
+                detail = "Processo em GPU"
+        existing = found.get(item["id"])
+        if existing:
+            existing["gpus"].add(gpu_by_uuid[parts[0]])
+            existing["gpu_memory_mb"] += used_mb
+        else:
+            item["gpus"] = {gpu_by_uuid[parts[0]]}
+            item["gpu_memory_mb"] = used_mb
+            item["detail"] = detail[:100]
             found[item["id"]] = item
-    items = sorted(found.values(), key=lambda x: (x["kind"], x["name"].casefold()))
+    items = []
+    for item in found.values():
+        item["gpus"] = sorted(item["gpus"])
+        items.append(item)
+    items.sort(key=lambda x: (x["kind"], x["name"].casefold()))
     with mutex:
         discovery_cache.update(at=now, items=items)
     return items
@@ -323,7 +359,7 @@ def snapshot() -> dict:
     jobs = registered_jobs()
     tracked = read_tracked()
     detected = discover()
-    detected_ids = {item["id"] for item in detected}
+    detected_by_id = {item["id"]: item for item in detected}
     remote = remote_gpus()
     with mutex:
         gpu1 = next((row for row in gpu_metrics if row["index"] == 1), {})
@@ -335,7 +371,9 @@ def snapshot() -> dict:
                                "priority": priorities.get(key, item["default_priority"]),
                                "gpus": item["gpus"]}
                               for key, item in jobs.items()] +
-                             [{"id": key, **item, "kind": "observed", "detected": key in detected_ids,
+                             [{"id": key, **item, "kind": "observed", "detected": key in detected_by_id,
+                               "gpus": detected_by_id.get(key, {}).get("gpus", []),
+                               "gpu_memory_mb": detected_by_id.get(key, {}).get("gpu_memory_mb", 0),
                                "priority": priorities.get(key, 50)} for key, item in tracked.items()],
                 "discoveries": [item for item in detected if item["id"] not in tracked],
                 "remote_gpus": remote,
