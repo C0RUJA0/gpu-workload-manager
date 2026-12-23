@@ -1,5 +1,5 @@
 [Unit]
-Description=ProArteLab K80 workload manager
+Description=ProArteLab GPU workload manager
 After=network-online.target docker.service
 Wants=network-online.target
 

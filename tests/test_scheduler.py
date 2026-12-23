@@ -21,6 +21,7 @@ class SchedulingTests(unittest.TestCase):
         manager.active[:] = [0, 0]
         manager.requests[:] = [0, 0]
         manager.running.clear()
+        manager.remote_inventory.clear()
         manager.priorities.update(voice=100, embedding=70)
 
     def test_spare_gpu_accepts_embedding(self):
@@ -61,6 +62,16 @@ class SchedulingTests(unittest.TestCase):
             result = manager.reidentify_gpus()
         self.assertEqual(len(result), 3)
         self.assertEqual([gpu["index"] for gpu in manager.gpu_metrics], [0, 1, 2])
+
+    def test_new_remote_gpu_waits_for_manual_reidentification(self):
+        devices = [{"node": "existing", "name": "RTX 3050"},
+                   {"node": "new", "name": "RTX 4060"}]
+        manager.remote_inventory.add("existing")
+        with patch.object(manager, "read_remote_gpus", return_value=devices):
+            self.assertEqual([gpu["node"] for gpu in manager.remote_gpus()], ["existing"])
+            with patch.object(manager, "read_gpu_metrics", return_value=[]):
+                manager.reidentify_gpus()
+            self.assertEqual([gpu["node"] for gpu in manager.remote_gpus()], ["existing", "new"])
 
 
 if __name__ == "__main__":
