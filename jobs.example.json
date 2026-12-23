@@ -1,0 +1,9 @@
+[
+  {
+    "id": "example-batch",
+    "name": "Example CUDA batch script",
+    "command": ["/usr/bin/python3", "/absolute/path/to/your/script.py"],
+    "min_free_mb": 2048,
+    "priority": 50
+  }
+]

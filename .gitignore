@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+state.json
+jobs.json
+logs/
+*.sqlite3
+.env

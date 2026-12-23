@@ -1,0 +1,24 @@
+[Unit]
+Description=ProArteLab K80 workload manager
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=proartelab
+Group=proartelab
+WorkingDirectory=/mnt/homelab-data/apps/k80-workload-manager
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=K80_MANAGER_HOME=/mnt/homelab-data/apps/k80-workload-manager
+Environment=K80_MANAGER_HOST=192.168.64.1
+ExecStart=/usr/bin/python3 /mnt/homelab-data/apps/k80-workload-manager/manager.py
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=180
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/mnt/homelab-data/apps/k80-workload-manager
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
